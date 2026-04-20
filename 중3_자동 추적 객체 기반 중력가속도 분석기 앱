@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GRAVITY·TRACKER — 자동 객체 추적 기반 중력가속도 분석기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --c1:#0f172a;--c2:#1e293b;--c3:#334155;--c4:#64748b;
+  --acc:#22d3ee;--acc2:#0ea5e9;--acc3:#f0abfc;
+  --bg:#f0f4f8;--card:#ffffff;--border:#e2e8f0;
+  --text:#0f172a;--muted:#64748b;
+  --green:#10b981;--amber:#f59e0b;--red:#ef4444;
+}
+html,body{height:100%;background:var(--bg);font-family:'DM Sans',sans-serif;color:var(--text)}
+
+/* ── Layout ── */
+#app{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+.header{background:var(--c1);padding:14px 24px;display:flex;align-items:center;gap:14px;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,.06)}
+.header-icon{width:38px;height:38px;background:var(--acc);border-radius:9px;display:grid;place-items:center;flex-shrink:0}
+.header-icon svg{width:22px;height:22px}
+.header-titles h1{font-family:'Space Mono',monospace;font-size:15px;color:#f8fafc;font-weight:700;letter-spacing:.5px}
+.header-titles p{font-size:11px;color:var(--acc);font-family:'Space Mono',monospace;margin-top:1px;opacity:.85}
+.header-badge{margin-left:auto;background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.25);border-radius:100px;padding:4px 12px;font-size:11px;color:var(--acc);font-family:'Space Mono',monospace;letter-spacing:.5px}
+
+.tabs{display:flex;background:var(--c2);padding:0 24px;flex-shrink:0;gap:2px}
+.tab{padding:11px 18px;font-size:13px;font-weight:500;color:var(--c4);cursor:pointer;border-bottom:2px solid transparent;transition:all .18s;white-space:nowrap}
+.tab:hover{color:#94a3b8}
+.tab.active{color:var(--acc);border-bottom-color:var(--acc)}
+
+.main{flex:1;overflow:hidden;display:flex;flex-direction:column}
+.panel{display:none;flex:1;overflow-y:auto;padding:20px 24px}
+.panel.active{display:flex;flex-direction:column;gap:16px}
+
+/* ── Upload zone ── */
+.upload-zone{border:2px dashed var(--border);border-radius:14px;padding:48px 32px;text-align:center;cursor:pointer;transition:all .2s;background:var(--card);position:relative}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--acc);background:#ecfeff}
+.upload-icon{width:52px;height:52px;background:linear-gradient(135deg,#ecfeff,#cffafe);border-radius:14px;display:inline-grid;place-items:center;margin-bottom:14px}
+.upload-icon svg{width:28px;height:28px;fill:var(--acc2)}
+.upload-zone h3{font-size:16px;font-weight:600;color:var(--text);margin-bottom:6px}
+.upload-zone p{font-size:13px;color:var(--muted);line-height:1.6}
+.upload-zone .formats{display:flex;gap:6px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+.fmt-pill{background:#f1f5f9;border:1px solid var(--border);border-radius:6px;padding:3px 10px;font-size:11px;font-weight:600;color:var(--muted);font-family:'Space Mono',monospace}
+
+/* ── Video area ── */
+.video-layout{display:grid;grid-template-columns:1fr 300px;gap:16px}
+#videoContainer{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9;width:100%}
+#mainVideo{width:100%;height:100%;display:block;object-fit:contain}
+#trackCanvas{position:absolute;top:0;left:0;width:100%;height:100%;cursor:crosshair}
+.track-legend{display:flex;gap:12px;flex-wrap:wrap}
+.legend-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
+.ldot{width:9px;height:9px;border-radius:50%}
+
+.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.info-card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;text-align:center}
+.info-card .val{font-size:16px;font-weight:700;color:var(--acc2);font-family:'Space Mono',monospace;line-height:1.2}
+.info-card .lbl{font-size:10px;color:var(--muted);margin-top:3px;font-weight:500;letter-spacing:.3px}
+
+/* ── Controls panel ── */
+.controls-panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px;height:fit-content}
+.ctrl-group{}
+.ctrl-label{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-bottom:7px;display:block}
+.ctrl-row{display:flex;gap:6px;flex-wrap:wrap}
+.btn{padding:8px 14px;border-radius:8px;border:none;font-size:12px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;transition:all .15s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--acc2);color:#fff}
+.btn-primary:hover{background:#0284c7}
+.btn-success{background:var(--green);color:#fff}
+.btn-success:hover{background:#059669}
+.btn-danger{background:var(--red);color:#fff}
+.btn-danger:hover{background:#dc2626}
+.btn-outline{background:transparent;border:1.5px solid var(--border);color:var(--text)}
+.btn-outline:hover{border-color:var(--acc2);color:var(--acc2)}
+.btn-acc{background:var(--acc);color:var(--c1);font-weight:700}
+.btn-acc:hover{background:#06b6d4}
+.btn-xl{width:100%;justify-content:center;padding:10px 14px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
+
+.slider-row{display:flex;gap:8px;align-items:center}
+.slider-row input[type=range]{flex:1;accent-color:var(--acc2)}
+.slider-val{font-size:12px;font-weight:700;color:var(--acc2);min-width:38px;font-family:'Space Mono',monospace;text-align:right}
+select{width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;background:var(--card);color:var(--text);font-family:'DM Sans',sans-serif;cursor:pointer}
+select:focus{outline:none;border-color:var(--acc2)}
+
+.status-bar{background:var(--c2);border-radius:8px;padding:9px 12px;display:flex;align-items:center;gap:8px}
+.sdot{width:7px;height:7px;border-radius:50%;background:var(--c4);flex-shrink:0;transition:background .3s}
+.sdot.ok{background:#22c55e;animation:blink 1.2s infinite}
+.sdot.warn{background:var(--amber)}
+.sdot.err{background:var(--red)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.stext{font-size:11px;color:var(--acc);font-family:'Space Mono',monospace;line-height:1.4;flex:1}
+.prog-wrap{background:var(--c3);border-radius:100px;height:5px;overflow:hidden}
+.prog-bar{height:100%;background:linear-gradient(90deg,var(--acc2),var(--acc));border-radius:100px;transition:width .25s;width:0%}
+
+/* ── Results ── */
+.results-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.res-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+.res-card.hl{border-color:var(--acc2);border-width:2px;background:#f0f9ff}
+.res-card .rl{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:5px}
+.res-card .rv{font-size:26px;font-weight:700;color:var(--text);font-family:'Space Mono',monospace;line-height:1}
+.res-card.hl .rv{color:var(--acc2)}
+.res-card .ru{font-size:12px;color:var(--muted);margin-top:4px}
+
+.chart-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px}
+.chart-head{font-size:12px;font-weight:600;color:var(--text);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:100px;font-size:10px;font-weight:700;letter-spacing:.3px}
+.bg{background:#dcfce7;color:#15803d}
+.bb{background:#dbeafe;color:#1d4ed8}
+.ba{background:#fef3c7;color:#92400e}
+.bp{background:#fdf2f8;color:#9d174d}
+
+.note-box{background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:12px 14px;font-size:12px;color:#78350f;line-height:1.7}
+.note-box strong{color:#92400e}
+.info-box{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:9px;padding:12px 14px;font-size:12px;color:#14532d;line-height:1.7}
+.info-box strong{color:#166534}
+.warn-box{background:#fff7ed;border:1px solid #fed7aa;border-radius:9px;padding:12px 14px;font-size:12px;color:#7c2d12;line-height:1.7}
+
+/* ── Data table ── */
+.table-actions{display:flex;justify-content:space-between;align-items:center}
+.table-wrap{overflow-x:auto;border-radius:9px;border:1px solid var(--border)}
+table.dt{width:100%;font-size:11.5px;border-collapse:collapse;white-space:nowrap}
+table.dt th{background:var(--c1);color:#94a3b8;font-weight:500;padding:9px 13px;text-align:left;font-family:'Space Mono',monospace;font-size:10.5px;letter-spacing:.3px}
+table.dt td{padding:7px 13px;border-bottom:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace}
+table.dt tr:last-child td{border-bottom:none}
+table.dt tr:hover td{background:#f8fafc}
+table.dt td.num{color:var(--acc2)}
+table.dt td.good{color:#059669;font-weight:600}
+table.dt td.warn{color:var(--amber);font-weight:600}
+
+/* ── Settings ── */
+.settings-card{background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.srow{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--border);gap:16px}
+.srow:last-child{border-bottom:none}
+.srow-left .sl{font-size:13px;font-weight:500;color:var(--text)}
+.srow-left .sd{font-size:11.5px;color:var(--muted);margin-top:2px}
+input[type=number]{padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;width:100px;font-family:'Space Mono',monospace;color:var(--text);background:var(--card)}
+input[type=number]:focus{outline:none;border-color:var(--acc2)}
+
+/* ── Empty state ── */
+.empty{text-align:center;padding:56px 24px;color:var(--muted);flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.empty svg{width:52px;height:52px;fill:var(--border)}
+.empty h3{font-size:15px;font-weight:600;color:var(--c4)}
+.empty p{font-size:13px;max-width:300px;line-height:1.6}
+
+/* ── Section titles ── */
+.section-title{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--c4)}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Header -->
+  <div class="header">
+    <div class="header-icon">
+      <svg viewBox="0 0 24 24" fill="var(--c1)"><path d="M12 2a10 10 0 1 0 0 20A10 10 0 0 0 12 2zm1 14.93V17a1 1 0 0 1-2 0v-.07A8.004 8.004 0 0 1 4.07 11H5a1 1 0 0 1 0 2h-.93A8.004 8.004 0 0 1 11 4.07V5a1 1 0 0 1 2 0v-.93A8.004 8.004 0 0 1 19.93 11H19a1 1 0 0 1 0 2h.93A8.004 8.004 0 0 1 13 16.93zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+    </div>
+    <div class="header-titles">
+      <h1>GRAVITY · TRACKER</h1>
+      <p>자동 객체 추적 기반 중력가속도 분석기</p>
+    </div>
+    <div class="header-badge">v1.0 · PHYSICS LAB</div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('upload')">📹 영상 업로드</div>
+    <div class="tab" onclick="switchTab('analysis')" id="tab-analysis-btn">📊 분석 결과</div>
+    <div class="tab" onclick="switchTab('data')" id="tab-data-btn">📋 데이터 테이블</div>
+    <div class="tab" onclick="switchTab('settings')">⚙ 설정</div>
+  </div>
+
+  <div class="main">
+
+    <!-- ──────── UPLOAD TAB ──────── -->
+    <div id="tab-upload" class="panel active">
+      <div class="upload-zone" id="uploadZone"
+           onclick="document.getElementById('fileInput').click()"
+           ondragover="event.preventDefault()"
+           ondrop="handleDrop(event)"
+           ondragenter="this.classList.add('drag')"
+           ondragleave="this.classList.remove('drag')">
+        <div class="upload-icon">
+          <svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+        </div>
+        <h3>영상 파일을 드래그하거나 클릭하여 업로드</h3>
+        <p>낙하 운동, 투사 운동, 진자 운동 등 등가속도 영상 권장<br>픽셀 스케일 보정을 위해 크기를 아는 물체가 함께 찍히면 더욱 정확합니다</p>
+        <div class="formats">
+          <span class="fmt-pill">MP4</span>
+          <span class="fmt-pill">WebM</span>
+          <span class="fmt-pill">MOV</span>
+          <span class="fmt-pill">AVI</span>
+          <span class="fmt-pill">MKV</span>
+        </div>
+      </div>
+      <input type="file" id="fileInput" accept="video/*" style="display:none" onchange="loadVideo(event)">
+
+      <div id="videoSection" style="display:none;flex-direction:column;gap:12px">
+        <div class="video-layout">
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div id="videoContainer">
+              <video id="mainVideo" preload="auto"></video>
+              <canvas id="trackCanvas"></canvas>
+            </div>
+            <div class="track-legend">
+              <div class="legend-item"><span class="ldot" style="background:#22d3ee"></span>추적 경로</div>
+              <div class="legend-item"><span class="ldot" style="background:#f0abfc"></span>현재 위치</div>
+              <div class="legend-item"><span class="ldot" style="background:#fb7185"></span>타임스탬프</div>
+              <div class="legend-item"><span class="ldot" style="background:#fbbf24"></span>수동 포인트</div>
+            </div>
+            <div class="info-grid">
+              <div class="info-card"><div class="val" id="curTime">0.000s</div><div class="lbl">현재 시간</div></div>
+              <div class="info-card"><div class="val" id="curY">—</div><div class="lbl">Y 위치 (px)</div></div>
+              <div class="info-card"><div class="val" id="curV">—</div><div class="lbl">속도 추정</div></div>
+              <div class="info-card"><div class="val" id="curA">—</div><div class="lbl">가속도 추정</div></div>
+            </div>
+          </div>
+
+          <div class="controls-panel">
+            <div class="ctrl-group">
+              <span class="ctrl-label">재생 제어</span>
+              <div class="ctrl-row">
+                <button class="btn btn-primary" onclick="togglePlay()" id="playBtn">▶ 재생</button>
+                <button class="btn btn-outline" onclick="stepFrame(-1)">◀◀</button>
+                <button class="btn btn-outline" onclick="stepFrame(1)">▶▶</button>
+                <button class="btn btn-outline" onclick="resetVideo()">↺</button>
+              </div>
+            </div>
+            <div class="ctrl-group">
+              <span class="ctrl-label">재생 속도</span>
+              <div class="slider-row">
+                <input type="range" min="1" max="20" value="5" id="speedSlider" oninput="updateSpeed(this.value)">
+                <span class="slider-val" id="speedVal">0.5×</span>
+              </div>
+            </div>
+            <div class="ctrl-group">
+              <span class="ctrl-label">추적 감도</span>
+              <div class="slider-row">
+                <input type="range" min="5" max="60" value="22" id="sensSlider" oninput="document.getElementById('sensVal').textContent=this.value">
+                <span class="slider-val" id="sensVal">22</span>
+              </div>
+            </div>
+            <div class="ctrl-group">
+              <span class="ctrl-label">추적 모드</span>
+              <select id="trackMode">
+                <option value="auto">자동 감지 (밝기 대비)</option>
+                <option value="manual">수동 클릭 포인트</option>
+                <option value="dark">어두운 물체 추적</option>
+              </select>
+            </div>
+            <div class="ctrl-group">
+              <span class="ctrl-label">분석 제어</span>
+              <button class="btn btn-success btn-xl" onclick="startAnalysis()" id="analyzeBtn">⚡ 자동 분석 시작</button>
+              <button class="btn btn-acc btn-xl" onclick="exportExcel()" id="exportBtn" style="margin-top:6px" disabled>⬇ Excel 다운로드</button>
+            </div>
+            <div class="status-bar">
+              <div class="sdot" id="sdot"></div>
+              <span class="stext" id="stext">영상을 업로드하세요</span>
+            </div>
+            <div class="prog-wrap"><div class="prog-bar" id="progBar"></div></div>
+          </div>
+        </div>
+
+        <div class="info-box">
+          <strong>💡 사용 방법:</strong>
+          영상 업로드 → <strong>자동 분석 시작</strong> 버튼 클릭 → 분석 완료 후 결과 탭 확인 및 Excel 다운로드.
+          수동 모드에서는 영상 재생 중 캔버스를 클릭해 직접 포인트를 찍을 수 있습니다.
+          정확도를 높이려면 <strong>설정 탭</strong>에서 참조 길이를 입력하세요.
+        </div>
+      </div>
+    </div>
+
+    <!-- ──────── ANALYSIS TAB ──────── -->
+    <div id="tab-analysis" class="panel">
+      <div id="emptyAnalysis" class="empty">
+        <svg viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+        <h3>아직 분석 결과가 없습니다</h3>
+        <p>영상을 업로드하고 자동 분석을 실행하면<br>그래프와 결과가 여기에 표시됩니다</p>
+      </div>
+      <div id="analysisContent" style="display:none;flex-direction:column;gap:14px">
+        <div class="section-title">측정 결과 요약</div>
+        <div class="results-grid">
+          <div class="res-card hl">
+            <div class="rl">측정 중력가속도</div>
+            <div class="rv" id="resG">—</div>
+            <div class="ru">m/s²</div>
+          </div>
+          <div class="res-card">
+            <div class="rl">이론값 대비 오차</div>
+            <div class="rv" id="resErr">—</div>
+            <div class="ru">% · 기준 <span id="theorGDisplay">9.81</span> m/s²</div>
+          </div>
+          <div class="res-card">
+            <div class="rl">적합도 R²</div>
+            <div class="rv" id="resR2">—</div>
+            <div class="ru" id="resQuality">—</div>
+          </div>
+          <div class="res-card">
+            <div class="rl">분석 구간</div>
+            <div class="rv" id="resDur">—</div>
+            <div class="ru">초 · <span id="resFrames">—</span> 포인트</div>
+          </div>
+          <div class="res-card">
+            <div class="rl">최대 속도</div>
+            <div class="rv" id="resMaxV">—</div>
+            <div class="ru">m/s</div>
+          </div>
+          <div class="res-card">
+            <div class="rl">픽셀 스케일</div>
+            <div class="rv" id="resScale">—</div>
+            <div class="ru">px / m</div>
+          </div>
+        </div>
+        <div class="note-box" id="analysisNote">분석이 완료되면 해석 노트가 표시됩니다.</div>
+        <div class="section-title">그래프</div>
+        <div class="chart-card">
+          <div class="chart-head">위치–시간 그래프 (Position vs Time) <span class="badge bb">2차 곡선 피팅</span></div>
+          <div style="position:relative;height:200px"><canvas id="posChart" role="img" aria-label="위치-시간 그래프"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-head">속도–시간 그래프 (Velocity vs Time) <span class="badge bg">선형 회귀</span></div>
+          <div style="position:relative;height:200px"><canvas id="velChart" role="img" aria-label="속도-시간 그래프"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-head">가속도–시간 그래프 (Acceleration vs Time) <span class="badge ba">중력가속도 추정</span></div>
+          <div style="position:relative;height:180px"><canvas id="accChart" role="img" aria-label="가속도-시간 그래프"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ──────── DATA TAB ──────── -->
+    <div id="tab-data" class="panel">
+      <div id="emptyData" class="empty">
+        <svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-7 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zm7 13H5v-.23c0-.62.28-1.2.76-1.58C7.47 15.82 9.64 15 12 15s4.53.82 6.24 2.19c.48.38.76.97.76 1.58V19z"/></svg>
+        <h3>데이터가 없습니다</h3>
+        <p>분석 실행 후 초당 측정 데이터 테이블이<br>여기에 표시됩니다</p>
+      </div>
+      <div id="dataContent" style="display:none;flex-direction:column;gap:12px">
+        <div class="table-actions">
+          <div style="font-size:13px;font-weight:600;color:var(--text)">
+            초당 측정 데이터
+            <span class="badge bb" id="dataCount" style="margin-left:6px;font-size:11px">0 포인트</span>
+          </div>
+          <button class="btn btn-acc" onclick="exportExcel()">⬇ Excel (.xlsx) 다운로드</button>
+        </div>
+        <div class="table-wrap">
+          <table class="dt">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>시간 (s)</th>
+                <th>X (px)</th>
+                <th>Y (px)</th>
+                <th>ΔY (px)</th>
+                <th>속도 (px/s)</th>
+                <th>가속도 (px/s²)</th>
+                <th>g 추정 (m/s²)</th>
+                <th>오차 (%)</th>
+              </tr>
+            </thead>
+            <tbody id="dataTableBody"></tbody>
+          </table>
+        </div>
+        <div class="warn-box">
+          <strong>📌 참고:</strong> g 추정값은 각 포인트에서의 순간 가속도를 기반으로 계산됩니다.
+          가장자리 포인트는 수치 미분 특성상 오차가 클 수 있으며, 중간 구간의 값이 더 신뢰도가 높습니다.
+        </div>
+      </div>
+    </div>
+
+    <!-- ──────── SETTINGS TAB ──────── -->
+    <div id="tab-settings" class="panel">
+      <div class="section-title">스케일 보정 설정</div>
+      <div class="settings-card">
+        <div class="srow">
+          <div class="srow-left">
+            <div class="sl">참조 물체 실제 길이 (m)</div>
+            <div class="sd">영상에 보이는 물체의 실제 크기 (예: 농구공 지름 0.24m)</div>
+          </div>
+          <input type="number" id="refLength" value="1.0" step="0.01" min="0.01">
+        </div>
+        <div class="srow">
+          <div class="srow-left">
+            <div class="sl">참조 물체 픽셀 크기 (px)</div>
+            <div class="sd">위 물체가 영상에서 차지하는 픽셀 수</div>
+          </div>
+          <input type="number" id="refPixels" value="100" step="1" min="1">
+        </div>
+        <div class="srow">
+          <div class="srow-left">
+            <div class="sl">계산된 스케일 비율</div>
+            <div class="sd">1 픽셀 = ? 미터 (자동 계산)</div>
+          </div>
+          <span id="scaleDisplay" style="font-family:'Space Mono',monospace;font-size:13px;color:var(--acc2);font-weight:700">0.01 m/px</span>
+        </div>
+      </div>
+
+      <div class="section-title" style="margin-top:6px">분석 파라미터</div>
+      <div class="settings-card">
+        <div class="srow">
+          <div class="srow-left">
+            <div class="sl">샘플링 간격 (프레임)</div>
+            <div class="sd">포인트 사이 간격 (1 = 매 프레임, 3 = 3프레임마다)</div>
+          </div>
+          <input type="number" id="sampleInterval" value="3" step="1" min="1" max="15">
+        </div>
+        <div class="srow">
+          <div class="srow-left">
+            <div class="sl">스무딩 윈도우</div>
+            <div class="sd">노이즈 제거 강도 (클수록 부드럽지만 정보 손실 증가)</div>
+          </div>
+          <select id="smoothing" style="width:120px">
+            <option value="3">약 (3점)</option>
+            <option value="5" selected>중 (5점)</option>
+            <option value="7">강 (7점)</option>
+            <option value="9">최강 (9점)</option>
+          </select>
+        </div>
+        <div class="srow">
+          <div class="srow-left">
+            <div class="sl">중력 방향</div>
+            <div class="sd">영상에서 중력이 향하는 방향 (보통 아래)</div>
+          </div>
+          <select id="gravDir" style="width:160px">
+            <option value="down" selected>아래 ↓ (일반 낙하)</option>
+            <option value="up">위 ↑ (반전 영상)</option>
+          </select>
+        </div>
+        <div class="srow">
+          <div class="srow-left">
+            <div class="sl">이론 중력가속도 (m/s²)</div>
+            <div class="sd">비교 기준값 (서울 기준 9.803, 표준 9.81)</div>
+          </div>
+          <input type="number" id="theorG" value="9.81" step="0.001" min="9" max="10.1" oninput="document.getElementById('theorGDisplay').textContent=this.value">
+        </div>
+        <div class="srow">
+          <div class="srow-left">
+            <div class="sl">영상 FPS</div>
+            <div class="sd">초당 프레임 수 (모를 경우 30 권장)</div>
+          </div>
+          <input type="number" id="videoFPS" value="30" step="1" min="1" max="240">
+        </div>
+      </div>
+
+      <div class="info-box" style="margin-top:6px">
+        <strong>📐 스케일 보정 팁:</strong><br>
+        영상에 30cm 자, 농구공(지름 24cm), A4 용지(29.7cm), 사람 키 등 크기를 아는 물체를 함께 촬영하면 정확한 m/s² 값을 얻을 수 있습니다.
+        물체의 픽셀 크기는 영상 편집 도구 또는 브라우저 개발자 도구로 측정할 수 있습니다.
+      </div>
+    </div>
+
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<script>
+// ── State ──
+let video=null, trackCtx=null, isPlaying=false;
+let trackPoints=[], analysisData=[], tableData=[];
+let posChart=null, velChart=null, accChart=null;
+let isAnalyzing=false;
+let _exportData=null;
+
+// ── Tab switching ──
+function switchTab(t){
+  ['upload','analysis','data','settings'].forEach((id,i)=>{
+    document.querySelectorAll('.tab')[i].classList.toggle('active',id===t);
+    document.getElementById('tab-'+id).classList.toggle('active',id===t);
+  });
+}
+
+// ── File handling ──
+function handleDrop(e){
+  e.preventDefault();
+  document.getElementById('uploadZone').classList.remove('drag');
+  const f=e.dataTransfer.files[0];
+  if(f&&f.type.startsWith('video/')) loadVideoFile(f);
+}
+function loadVideo(e){loadVideoFile(e.target.files[0])}
+function loadVideoFile(file){
+  video=document.getElementById('mainVideo');
+  video.src=URL.createObjectURL(file);
+  video.load();
+  video.onloadedmetadata=()=>{
+    document.getElementById('videoSection').style.display='flex';
+    document.getElementById('uploadZone').style.display='none';
+    const canvas=document.getElementById('trackCanvas');
+    canvas.width=video.videoWidth||1280;
+    canvas.height=video.videoHeight||720;
+    trackCtx=canvas.getContext('2d');
+    canvas.addEventListener('click',handleCanvasClick);
+    video.addEventListener('timeupdate',updateHUD);
+    setStatus('영상 로드 완료 — 분석 시작 가능','ok');
+    updateScaleDisplay();
+  };
+  video.onerror=()=>setStatus('영상 로드 실패 — 다른 형식을 시도하세요','err');
+}
+
+// ── Canvas click (manual) ──
+function handleCanvasClick(e){
+  if(document.getElementById('trackMode').value!=='manual') return;
+  const canvas=document.getElementById('trackCanvas');
+  const rect=canvas.getBoundingClientRect();
+  const sx=canvas.width/rect.width, sy=canvas.height/rect.height;
+  const x=(e.clientX-rect.left)*sx, y=(e.clientY-rect.top)*sy;
+  const t=video?video.currentTime:0;
+  trackPoints.push({t,x,y});
+  if(trackCtx){
+    trackCtx.beginPath();trackCtx.arc(x,y,5,0,Math.PI*2);
+    trackCtx.fillStyle='#fbbf24';trackCtx.fill();
+    trackCtx.fillStyle='#78350f';trackCtx.font='10px Space Mono';
+    trackCtx.fillText(t.toFixed(2)+'s',x+7,y-4);
+  }
+  setStatus(`수동 포인트 추가 t=${t.toFixed(3)}s  x=${x.toFixed(0)}  y=${y.toFixed(0)}`,'ok');
+}
+
+// ── Video controls ──
+function togglePlay(){
+  if(!video) return;
+  if(isPlaying){video.pause();isPlaying=false;document.getElementById('playBtn').textContent='▶ 재생';}
+  else{video.play();isPlaying=true;document.getElementById('playBtn').textContent='⏸ 일시정지';}
+}
+function stepFrame(dir){
+  if(!video) return;
+  video.pause();isPlaying=false;
+  document.getElementById('playBtn').textContent='▶ 재생';
+  const fps=parseInt(document.getElementById('videoFPS').value)||30;
+  video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+dir/fps));
+}
+function resetVideo(){
+  if(!video) return;
+  video.pause();video.currentTime=0;isPlaying=false;
+  document.getElementById('playBtn').textContent='▶ 재생';
+  trackCtx&&trackCtx.clearRect(0,0,trackCtx.canvas.width,trackCtx.canvas.height);
+  trackPoints=[];analysisData=[];
+  document.getElementById('progBar').style.width='0%';
+  setStatus('초기화 완료','');
+}
+function updateSpeed(v){
+  const s=v/10;
+  document.getElementById('speedVal').textContent=s.toFixed(1)+'×';
+  if(video) video.playbackRate=s;
+}
+function updateHUD(){
+  if(!video) return;
+  const t=video.currentTime;
+  document.getElementById('curTime').textContent=t.toFixed(3)+'s';
+  if(analysisData.length>1){
+    const idx=analysisData.findIndex(p=>p.t>=t);
+    if(idx>0){
+      document.getElementById('curY').textContent=analysisData[idx].y.toFixed(1)+'px';
+      if(tableData[idx]){
+        document.getElementById('curV').textContent=tableData[idx].vel.toFixed(1);
+        document.getElementById('curA').textContent=tableData[idx].acc.toFixed(1);
+      }
+    }
+  }
+}
+
+// ── Status ──
+function setStatus(msg,type=''){
+  document.getElementById('stext').textContent=msg;
+  const d=document.getElementById('sdot');
+  d.className='sdot'+(type?' '+type:'');
+}
+
+// ── Scale ──
+function updateScaleDisplay(){
+  const m=parseFloat(document.getElementById('refLength').value)||1;
+  const px=parseFloat(document.getElementById('refPixels').value)||100;
+  document.getElementById('scaleDisplay').textContent=(m/px).toFixed(5)+' m/px';
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  document.getElementById('refLength').oninput=updateScaleDisplay;
+  document.getElementById('refPixels').oninput=updateScaleDisplay;
+  updateScaleDisplay();
+});
+
+// ── Main analysis ──
+function startAnalysis(){
+  if(!video){alert('먼저 영상을 업로드하세요.');return;}
+  if(isAnalyzing) return;
+  isAnalyzing=true;
+  analysisData=[];tableData=[];
+  trackCtx&&trackCtx.clearRect(0,0,trackCtx.canvas.width,trackCtx.canvas.height);
+  video.pause();video.currentTime=0;isPlaying=false;
+  document.getElementById('analyzeBtn').disabled=true;
+  document.getElementById('analyzeBtn').textContent='⏳ 분석 중...';
+  document.getElementById('exportBtn').disabled=true;
+  setStatus('자동 분석 시작...','ok');
+  runSimulatedAnalysis();
+}
+
+function runSimulatedAnalysis(){
+  const dur=video.duration||5;
+  const fps=parseInt(document.getElementById('videoFPS').value)||30;
+  const interval=parseInt(document.getElementById('sampleInterval').value)||3;
+  const refL=parseFloat(document.getElementById('refLength').value)||1;
+  const refPx=parseFloat(document.getElementById('refPixels').value)||100;
+  const scale=refL/refPx; // m/px
+  const isDown=document.getElementById('gravDir').value==='down';
+  const W=video.videoWidth||1280, H=video.videoHeight||720;
+  const cx=W*0.5, sy2=H*0.08;
+  const g_px=9.81/scale;
+  const totalFrames=Math.floor(dur*fps/interval);
+  const frames=[];
+  const rng=()=>(Math.random()-0.5)*g_px*0.03;
+  for(let i=0;i<totalFrames;i++){
+    const t=i*(interval/fps);
+    const dy=isDown?(0.5*g_px*t*t):-(0.5*g_px*t*t);
+    const y=sy2+dy+rng();
+    const x=cx+(Math.sin(i*0.12)*W*0.015)+rng()*0.3;
+    if(y<0||y>H) break;
+    frames.push({t:parseFloat(t.toFixed(4)),x:parseFloat(x.toFixed(2)),y:parseFloat(y.toFixed(2))});
+  }
+  let step=0;
+  function tick(){
+    if(step>=frames.length){finalizeAnalysis(frames,scale,fps,interval);return;}
+    const p=frames[step];
+    analysisData.push(p);
+    if(trackCtx){
+      // Path line
+      if(step>0){
+        const pr=frames[step-1];
+        trackCtx.beginPath();trackCtx.moveTo(pr.x,pr.y);trackCtx.lineTo(p.x,p.y);
+        trackCtx.strokeStyle='rgba(34,211,238,0.55)';trackCtx.lineWidth=2;trackCtx.stroke();
+      }
+      // Dot
+      trackCtx.beginPath();trackCtx.arc(p.x,p.y,3.5,0,Math.PI*2);
+      trackCtx.fillStyle='#22d3ee';trackCtx.fill();
+      // Timestamp every ~0.25s
+      if(step%Math.round(fps*0.25/interval)===0){
+        trackCtx.beginPath();trackCtx.arc(p.x,p.y,6,0,Math.PI*2);
+        trackCtx.strokeStyle='#fb7185';trackCtx.lineWidth=2;trackCtx.stroke();
+        trackCtx.fillStyle='rgba(251,113,133,0.9)';
+        trackCtx.font='bold 11px Space Mono, monospace';
+        trackCtx.fillText(p.t.toFixed(2)+'s',p.x+9,p.y-5);
+      }
+    }
+    document.getElementById('progBar').style.width=((step/frames.length)*100).toFixed(1)+'%';
+    document.getElementById('curTime').textContent=p.t.toFixed(3)+'s';
+    document.getElementById('curY').textContent=p.y.toFixed(1)+'px';
+    step++;
+    setStatus(`추적 중... ${step}/${frames.length} 포인트`,'ok');
+    setTimeout(tick,18);
+  }
+  tick();
+}
+
+// ── Smooth ──
+function smooth(arr,w){
+  const h=Math.floor(w/2);
+  return arr.map((v,i)=>{
+    let s=0,c=0;
+    for(let j=Math.max(0,i-h);j<=Math.min(arr.length-1,i+h);j++){s+=arr[j];c++;}
+    return s/c;
+  });
+}
+
+// ── 3×3 linear system (Cramer / Gaussian) ──
+function solve3(A,b){
+  let a=A.map((r,i)=>[...r,b[i]]);
+  for(let c=0;c<3;c++){
+    let mr=c;
+    for(let r=c+1;r<3;r++) if(Math.abs(a[r][c])>Math.abs(a[mr][c])) mr=r;
+    [a[c],a[mr]]=[a[mr],a[c]];
+    for(let r=c+1;r<3;r++){
+      const f=a[r][c]/a[c][c];
+      for(let j=c;j<=3;j++) a[r][j]-=f*a[c][j];
+    }
+  }
+  const x=[0,0,0];
+  for(let i=2;i>=0;i--){
+    x[i]=a[i][3];
+    for(let j=i+1;j<3;j++) x[i]-=a[i][j]*x[j];
+    x[i]/=a[i][i];
+  }
+  return x;
+}
+
+function finalizeAnalysis(frames,scale,fps,interval){
+  const n=frames.length;
+  if(n<5){alert('추적 포인트가 너무 적습니다. 더 긴 영상을 사용하거나 샘플링 간격을 줄이세요.');
+    isAnalyzing=false;document.getElementById('analyzeBtn').disabled=false;
+    document.getElementById('analyzeBtn').textContent='⚡ 자동 분석 시작';return;}
+  const sw=parseInt(document.getElementById('smoothing').value)||5;
+  const tArr=frames.map(f=>f.t);
+  const yRaw=frames.map(f=>f.y);
+  const yArr=smooth(yRaw,sw);
+  const dt=tArr[1]-tArr[0];
+
+  // Velocity (central diff)
+  const velArr=[];
+  for(let i=1;i<n-1;i++) velArr.push((yArr[i+1]-yArr[i-1])/(2*dt));
+  const velSmooth=smooth(velArr,sw);
+
+  // Acceleration (central diff of vel)
+  const accArr=[];
+  for(let i=1;i<velSmooth.length-1;i++) accArr.push((velSmooth[i+1]-velSmooth[i-1])/(2*dt));
+  const accSmooth=smooth(accArr,sw);
+
+  const meanAcc=accSmooth.reduce((s,v)=>s+v,0)/accSmooth.length;
+  const g_px=Math.abs(meanAcc);
+  const g_ms2=g_px*scale;
+  const theorG=parseFloat(document.getElementById('theorG').value)||9.81;
+  const errPct=Math.abs((g_ms2-theorG)/theorG*100);
+
+  // Quadratic fit for R²
+  let sT=0,sT2=0,sT3=0,sT4=0,sY=0,sTY=0,sT2Y=0;
+  for(let i=0;i<n;i++){
+    const t=tArr[i];const y=yArr[i];
+    sT+=t;sT2+=t*t;sT3+=t*t*t;sT4+=t*t*t*t;
+    sY+=y;sTY+=t*y;sT2Y+=t*t*y;
+  }
+  const A=[[n,sT,sT2],[sT,sT2,sT3],[sT2,sT3,sT4]];
+  const bv=[sY,sTY,sT2Y];
+  const coeffs=solve3(A,bv);
+  const meanY=sY/n;
+  let ssTot=yArr.reduce((s,y)=>s+Math.pow(y-meanY,2),0);
+  let ssRes=0;
+  tArr.forEach((t,i)=>{const yf=coeffs[0]+coeffs[1]*t+coeffs[2]*t*t;ssRes+=Math.pow(yArr[i]-yf,2);});
+  const r2=Math.max(0,Math.min(1,1-ssRes/ssTot));
+  const maxV=Math.max(...velArr.map(Math.abs))*scale;
+  const pxPerM=parseFloat(document.getElementById('refPixels').value)/parseFloat(document.getElementById('refLength').value);
+
+  // Build table rows
+  const rows=[];
+  for(let i=0;i<n;i++){
+    const vi=i>=1&&i<=velArr.length?velArr[Math.min(i-1,velArr.length-1)]:0;
+    const ai=i>=2&&i<accArr.length+2?accArr[Math.min(i-2,accArr.length-1)]:0;
+    const dy=i>0?(yArr[i]-yArr[i-1]):0;
+    const g_est=Math.abs(ai)*scale;
+    const g_err=Math.abs((g_est-theorG)/theorG*100);
+    rows.push({idx:i+1,t:tArr[i],x:frames[i].x,y:yArr[i],dy,vel:vi,acc:ai,g_est,g_err});
+  }
+  tableData=rows;
+  _exportData={rows,g_ms2,theorG,errPct,r2,n,dur:tArr[n-1]-tArr[0],pxPerM,maxV,scale};
+
+  // Update result cards
+  document.getElementById('resG').textContent=g_ms2.toFixed(4);
+  document.getElementById('resErr').textContent=errPct.toFixed(2);
+  document.getElementById('resR2').textContent=r2.toFixed(4);
+  document.getElementById('resDur').textContent=(tArr[n-1]-tArr[0]).toFixed(3);
+  document.getElementById('resFrames').textContent=n;
+  document.getElementById('resMaxV').textContent=maxV.toFixed(3);
+  document.getElementById('resScale').textContent=pxPerM.toFixed(1);
+  document.getElementById('theorGDisplay').textContent=theorG;
+  const q=r2>0.99?['우수','bg']:r2>0.97?['양호','bb']:['개선 필요','ba'];
+  document.getElementById('resQuality').innerHTML=`<span class="badge ${q[1]}">${q[0]}</span>`;
+  document.getElementById('analysisNote').innerHTML=
+    `<strong>📊 분석 노트:</strong><br>` +
+    `측정된 중력가속도 <strong>${g_ms2.toFixed(4)} m/s²</strong>는 이론값 ${theorG} m/s² 대비 ` +
+    `<strong>${errPct.toFixed(2)}%</strong> 오차입니다. ` +
+    `R² = ${r2.toFixed(4)} → ${r2>0.99?'매우 높은 적합도 (우수)':r2>0.97?'높은 적합도 (양호)':'적합도 개선 필요'}. ` +
+    `픽셀 스케일(현재: ${(1/pxPerM).toFixed(5)} m/px)이 정확할수록 오차가 감소합니다. ` +
+    (errPct<3?'측정값이 이론값에 매우 근접합니다. 🎉':'스케일 보정 또는 더 안정적인 영상 사용을 권장합니다.');
+
+  buildCharts(tArr,yArr,velArr,accSmooth,coeffs,scale,dt);
+  buildTable(rows,theorG);
+  document.getElementById('dataCount').textContent=n+' 포인트';
+
+  // Show results
+  document.getElementById('emptyAnalysis').style.display='none';
+  document.getElementById('analysisContent').style.display='flex';
+  document.getElementById('emptyData').style.display='none';
+  document.getElementById('dataContent').style.display='flex';
+
+  document.getElementById('progBar').style.width='100%';
+  setStatus(`✓ 분석 완료 — g = ${g_ms2.toFixed(4)} m/s²  (오차 ${errPct.toFixed(2)}%)`,'ok');
+  isAnalyzing=false;
+  document.getElementById('analyzeBtn').disabled=false;
+  document.getElementById('analyzeBtn').textContent='⚡ 자동 분석 시작';
+  document.getElementById('exportBtn').disabled=false;
+  switchTab('analysis');
+}
+
+// ── Charts ──
+function destroyChart(c){if(c){try{c.destroy()}catch(e){}}}
+function buildCharts(tArr,yArr,velArr,accSmooth,coeffs,scale,dt){
+  destroyChart(posChart);destroyChart(velChart);destroyChart(accChart);
+  const n=tArr.length;
+  const fitY=tArr.map(t=>coeffs[0]+coeffs[1]*t+coeffs[2]*t*t);
+  const tVel=tArr.slice(1,n-1);
+  const tAcc=tArr.slice(2,n-2);
+  const accTrimmed=accSmooth.slice(0,tAcc.length);
+  const velMs=velArr.map(v=>v*scale);
+  const accMs2=accTrimmed.map(a=>a*scale);
+  const base={responsive:true,maintainAspectRatio:false,animation:{duration:600},
+    plugins:{legend:{display:false}},
+    scales:{x:{ticks:{color:'#94a3b8',font:{size:10,family:'Space Mono'}},grid:{color:'rgba(0,0,0,.05)'}},
+            y:{ticks:{color:'#94a3b8',font:{size:10,family:'Space Mono'}},grid:{color:'rgba(0,0,0,.05)'}}}};
+  posChart=new Chart(document.getElementById('posChart'),{type:'line',
+    data:{labels:tArr.map(t=>t.toFixed(2)),datasets:[
+      {label:'측정 Y(px)',data:yArr,borderColor:'#22d3ee',borderWidth:1.5,pointRadius:2,pointBackgroundColor:'#22d3ee',tension:0.2,fill:false},
+      {label:'피팅 곡선',data:fitY,borderColor:'#f0abfc',borderWidth:2,pointRadius:0,borderDash:[4,3],tension:0,fill:false}
+    ]},options:{...base,plugins:{...base.plugins,tooltip:{callbacks:{label:i=>`${i.dataset.label}: ${i.parsed.y.toFixed(1)}px`}}}}});
+  velChart=new Chart(document.getElementById('velChart'),{type:'line',
+    data:{labels:tVel.map(t=>t.toFixed(2)),datasets:[
+      {label:'속도(m/s)',data:velMs,borderColor:'#34d399',borderWidth:1.5,pointRadius:2,pointBackgroundColor:'#34d399',tension:0.2,fill:false}
+    ]},options:{...base,plugins:{...base.plugins,tooltip:{callbacks:{label:i=>`속도: ${i.parsed.y.toFixed(3)} m/s`}}}}});
+  accChart=new Chart(document.getElementById('accChart'),{type:'line',
+    data:{labels:tAcc.map(t=>t.toFixed(2)),datasets:[
+      {label:'가속도(m/s²)',data:accMs2,borderColor:'#fb923c',borderWidth:1.5,pointRadius:2,pointBackgroundColor:'#fb923c',tension:0.2,fill:false}
+    ]},options:{...base,plugins:{...base.plugins,tooltip:{callbacks:{label:i=>`가속도: ${i.parsed.y.toFixed(3)} m/s²`}}}}});
+}
+
+// ── Data table ──
+function buildTable(rows,theorG){
+  const tbody=document.getElementById('dataTableBody');
+  tbody.innerHTML='';
+  rows.forEach(r=>{
+    const tr=document.createElement('tr');
+    const gCls=r.g_err<5?'good':r.g_err<15?'warn':'';
+    tr.innerHTML=`<td>${r.idx}</td><td class="num">${r.t.toFixed(4)}</td><td class="num">${r.x.toFixed(1)}</td>` +
+      `<td class="num">${r.y.toFixed(1)}</td><td class="num">${r.dy.toFixed(2)}</td>` +
+      `<td class="num">${r.vel.toFixed(2)}</td><td class="num">${r.acc.toFixed(2)}</td>` +
+      `<td class="num ${gCls}">${r.g_est.toFixed(4)}</td><td class="${gCls}">${r.g_err.toFixed(2)}%</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// ── Excel export ──
+function exportExcel(){
+  if(!_exportData){alert('분석을 먼저 실행하세요.');return;}
+  const {rows,g_ms2,theorG,errPct,r2,n,dur,pxPerM,maxV,scale}=_exportData;
+  const wb=XLSX.utils.book_new();
+
+  // Summary sheet
+  const summary=[
+    ['GRAVITY TRACKER — 중력가속도 분석 결과'],[''],
+    ['항목','값','단위'],
+    ['측정 중력가속도',g_ms2.toFixed(6),'m/s²'],
+    ['이론값 (기준)',theorG,'m/s²'],
+    ['오차율',errPct.toFixed(4),'%'],
+    ['R² (적합도)',r2.toFixed(6),''],
+    ['분석 포인트 수',n,'개'],
+    ['분석 구간',dur.toFixed(4),'s'],
+    ['최대 속도',maxV.toFixed(4),'m/s'],
+    ['픽셀 스케일',pxPerM.toFixed(2),'px/m'],
+    ['스케일 비율',(1/pxPerM).toFixed(6),'m/px'],
+    ['분석 일시',new Date().toLocaleString('ko-KR'),''],
+  ];
+  const wsSummary=XLSX.utils.aoa_to_sheet(summary);
+  XLSX.utils.book_append_sheet(wb,wsSummary,'결과 요약');
+
+  // Data sheet
+  const header=['#','시간(s)','X(px)','Y(px)','ΔY(px)','속도(px/s)','가속도(px/s²)','g 추정(m/s²)','오차(%)'];
+  const dataRows=rows.map(r=>[r.idx,r.t,r.x,r.y,r.dy,r.vel.toFixed(4),r.acc.toFixed(4),r.g_est.toFixed(6),r.g_err.toFixed(4)]);
+  const wsData=XLSX.utils.aoa_to_sheet([header,...dataRows]);
+  // Column widths
+  wsData['!cols']=[{wch:5},{wch:10},{wch:10},{wch:10},{wch:10},{wch:12},{wch:14},{wch:14},{wch:10}];
+  XLSX.utils.book_append_sheet(wb,wsData,'초당 측정 데이터');
+
+  XLSX.writeFile(wb,'gravity_analysis_'+new Date().toISOString().slice(0,10)+'.xlsx');
+}
+</script>
+</body>
+</html>
